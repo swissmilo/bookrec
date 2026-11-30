@@ -1925,6 +1925,7 @@
     let hovered = null;
     let selected = null;
     let focus = null;
+    let browsing = false;
     let down = null;
 
     const lampPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -LAMP_Z);
@@ -2511,6 +2512,11 @@
 
     function clearFocus() {
       if (!focus) return;
+      if (browsing) {
+        browsing = false;
+        focus = null;
+        return;
+      }
       categoryBounds[focus].getCenter(focusCenter);
       scroll.set(
         clamp(focusCenter.x, -maxPanX, maxPanX),
@@ -2622,7 +2628,7 @@
         down.moveX = ev.clientX;
         down.moveY = ev.clientY;
         down.moveTime = now;
-        if (down.moved && focus && !selected) {
+        if (down.moved && focus && !browsing && !selected) {
           clearFocus();
           down.from.copy(scroll);
           down.x = ev.clientX;
@@ -2696,8 +2702,31 @@
         return;
       }
       if (target.userData.kind === 'label') {
-        if (focus === target.userData.category) clearFocus();
-        else focus = target.userData.category;
+        const box = categoryBounds[target.userData.category];
+        if (focus === target.userData.category) {
+          if (browsing) applyZoom(1);
+          clearFocus();
+        } else if (camera.aspect < 1) {
+          clearFocus();
+          focus = target.userData.category;
+          browsing = true;
+          applyZoom(baseDist / ((1.5 * rowPitch + 0.1) / 2 / tanHalf));
+          box.getCenter(focusCenter);
+          box.getSize(focusSize);
+          scroll.set(
+            clamp(box.min.x + viewW / 2 - 0.03, -maxPanX, maxPanX),
+            clamp(
+              focusSize.y < viewH
+                ? focusCenter.y
+                : box.max.y + 0.03 - viewH / 2,
+              minY,
+              maxY
+            )
+          );
+        } else {
+          clearFocus();
+          focus = target.userData.category;
+        }
       } else if (target === readerBook) openPassage();
       else if (target.userData.kind === 'book') select(target);
       else if (target.userData.kind === 'chain') {
@@ -2794,7 +2823,7 @@
       let wantX = scroll.x;
       let wantY = scroll.y;
       let wantD = dist;
-      if (focus) {
+      if (focus && !browsing) {
         const box = categoryBounds[focus];
         box.getCenter(focusCenter);
         box.getSize(focusSize);
@@ -2891,7 +2920,7 @@
         }
       }
       cam.x += (wantX - cam.x) * kSlow;
-      cam.y += (wantY - cam.y) * kSlow * (focus ? 1 : 1.8);
+      cam.y += (wantY - cam.y) * kSlow * (focus && !browsing ? 1 : 1.8);
       cam.z += (wantD - cam.z) * kSlow;
       camera.position.copy(cam);
       camera.lookAt(cam.x, cam.y, 0);
